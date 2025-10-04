@@ -1,0 +1,268 @@
+<!--
+Fichier: Plateforme_lecons_et_devoirs.html
+Usage: Ouvre ce fichier dans un navigateur (double-clic). Tout est stocké localement dans localStorage.
+Fonctions:
+ - Ajouter/modifier/supprimer matières (couleur personnalisable)
+ - Ajouter leçons (titre, matière, contenu HTML simple, pièce jointe optionnelle -> stockée en localStorage en base64)
+ - Ajouter devoirs (titre, matière, description, date de rendu)
+ - Filtrer par matière / rechercher
+ - Importer / Exporter (JSON) pour sauvegarder ou transférer
+ - Réinitialiser la base locale
+Limitation: fichiers stockés localement dans le navigateur (ne conviennent pas pour de gros PDF). Pour partage multi-utilisateurs, il faut un serveur.
+-->
+
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Plateforme Leçons & Devoirs (local)</title>
+  <style>
+    :root{--bg:#f6f8fa;--card:#fff;--muted:#6b7280;--accent:#2563eb}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter, system-ui, Arial, sans-serif;background:var(--bg);color:#111}
+    header{display:flex;align-items:center;gap:16px;padding:18px 24px;background:linear-gradient(90deg,#0ea5e9, #7c3aed);color:#fff}
+    header h1{margin:0;font-size:18px}
+    .wrap{display:grid;grid-template-columns:260px 1fr;border-top:4px solid rgba(0,0,0,0.06);min-height:calc(100vh - 64px)}
+    aside{padding:18px;background:transparent}
+    .card{background:var(--card);padding:12px;border-radius:12px;box-shadow:0 6px 18px rgba(20,20,40,0.06);}
+    .subjects{display:flex;flex-direction:column;gap:8px}
+    .subject{display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;cursor:pointer}
+    .subject .dot{width:14px;height:14px;border-radius:4px}
+    .subject.active{background:rgba(0,0,0,0.04)}
+    .small{font-size:13px;color:var(--muted)}
+    main{padding:18px}
+    .top-actions{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    button{background:var(--accent);color:#fff;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(2,6,23,0.06)}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:16px}
+    .list{display:flex;flex-direction:column;gap:12px}
+    .item{padding:12px;border-radius:10px;background:var(--card);border:1px solid rgba(0,0,0,0.03)}
+    .meta{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+    .controls{display:flex;gap:8px}
+    textarea,input,select{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(0,0,0,0.08)}
+    label{font-size:13px;margin-bottom:6px;display:block}
+    .right-panel{display:flex;flex-direction:column;gap:12px}
+    .file-preview{max-height:160px;overflow:auto;background:#fafafa;padding:8px;border-radius:8px;border:1px dashed rgba(0,0,0,0.04)}
+    .footer{padding:12px;text-align:center;color:var(--muted);font-size:13px}
+    .search{flex:1}
+    .danger{background:#ef4444}
+    @media(max-width:880px){.wrap{grid-template-columns:1fr} .grid{grid-template-columns:1fr} aside{display:none}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📚 Plateforme Leçons & Devoirs (local)</h1>
+    <div class="small">Stockage local — aucun serveur</div>
+  </header>
+
+  <div class="wrap">
+    <aside>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong>Matieres</strong>
+          <button id="btnAddSubject" class="ghost">+ Matière</button>
+        </div>
+        <div class="subjects" id="subjectsList"></div>
+        <hr style="margin:12px 0;border:none;border-top:1px solid #f0f0f0">
+        <div style="display:flex;gap:8px;flex-direction:column">
+          <button id="btnExport" class="ghost">📤 Exporter</button>
+          <button id="btnImport" class="ghost">📥 Importer</button>
+          <button id="btnReset" class="ghost danger">⚠ Réinitialiser</button>
+        </div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="top-actions">
+        <input id="searchInput" class="search" placeholder="Rechercher titre / contenu...">
+        <select id="filterSubject"><option value="all">Toutes les matières</option></select>
+        <button id="btnNewLesson">+ Leçon</button>
+        <button id="btnNewHomework">+ Devoir</button>
+      </div>
+
+      <div class="grid">
+        <div>
+          <div class="card">
+            <h3>Leçons</h3>
+            <div id="lessonsList" class="list"></div>
+          </div>
+
+          <div class="card" style="margin-top:12px">
+            <h3>Devoirs à venir</h3>
+            <div id="homeworkList" class="list"></div>
+          </div>
+        </div>
+
+        <div class="right-panel">
+          <div class="card">
+            <h4>Éditeur</h4>
+            <div id="editorArea">
+              <label>Titre<input id="inpTitle"></label>
+              <label>Matière<select id="inpSubject"></select></label>
+              <label>Type<select id="inpType"><option value="lesson">Leçon</option><option value="homework">Devoir</option></select></label>
+              <label id="lblDue" style="display:none">Date de rendu<input type="date" id="inpDue"></label>
+              <label>Description / Contenu<textarea id="inpContent" rows="6"></textarea></label>
+              <label>Pièce jointe (optionnel)<input type="file" id="inpFile"></label>
+              <div class="file-preview" id="filePreview"></div>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <button id="btnSave">💾 Enregistrer</button>
+                <button id="btnClear" class="ghost">Annuler</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h4>Astuce</h4>
+            <div class="small">Utilise Exporter pour sauvegarder (fichier .json). Les pièces jointes sont encodées et peuvent alourdir le fichier.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer">Fait avec ❤️ — Ouvre ce fichier sur Chrome/Edge/Firefox</div>
+    </main>
+  </div>
+
+<script>
+// --- Storage keys and basic helpers
+const KEY = 'edu_local_db_v1';
+let DB = {subjects:[], lessons:[], homework:[]};
+
+function saveDB(){localStorage.setItem(KEY, JSON.stringify(DB));}
+function loadDB(){const raw=localStorage.getItem(KEY); if(raw){try{DB=JSON.parse(raw);}catch(e){console.error('parse',e)} } else { seedDemo(); saveDB(); }}
+
+function uid(prefix='id'){return prefix+'_'+Math.random().toString(36).slice(2,9)}
+
+// --- Seed with an example subject if empty
+function seedDemo(){DB.subjects=[{id:uid('s'),'name':'Maths','color':'#ef4444'},{id:uid('s'),'name':'Français','color':'#f59e0b'}]; DB.lessons=[]; DB.homework=[]}
+
+// --- DOM refs
+const subjectsList=document.getElementById('subjectsList');
+const filterSubject=document.getElementById('filterSubject');
+const inpSubject=document.getElementById('inpSubject');
+const inpType=document.getElementById('inpType');
+const lblDue=document.getElementById('lblDue');
+const inpDue=document.getElementById('inpDue');
+const lessonsList=document.getElementById('lessonsList');
+const homeworkList=document.getElementById('homeworkList');
+const searchInput=document.getElementById('searchInput');
+const inpFile=document.getElementById('inpFile');
+const filePreview=document.getElementById('filePreview');
+
+// Editor fields
+const inpTitle=document.getElementById('inpTitle');
+const inpContent=document.getElementById('inpContent');
+let editing = null; // {type:'lesson'|'homework', id:...}
+let currentFile = null; // {name, dataUrl}
+
+// --- Rendering
+function renderSubjects(){subjectsList.innerHTML=''; filterSubject.innerHTML='<option value="all">Toutes les matières</option>'; inpSubject.innerHTML=''; DB.subjects.forEach(s=>{
+  const el=document.createElement('div'); el.className='subject'; el.dataset.id=s.id; el.innerHTML=`<div class="dot" style="background:${s.color}"></div><div style="flex:1"><strong>${s.name}</strong><div class="small">${s.color}</div></div><div class="controls"><button class="editSub ghost">✏</button><button class="delSub ghost">🗑</button></div>`;
+  el.querySelector('.editSub').addEventListener('click',e=>{e.stopPropagation(); editSubject(s.id)});
+  el.querySelector('.delSub').addEventListener('click',e=>{e.stopPropagation(); deleteSubject(s.id)});
+  el.addEventListener('click',()=>{filterSubject.value=s.id; renderLists();});
+  subjectsList.appendChild(el);
+  const opt=document.createElement('option'); opt.value=s.id; opt.textContent=s.name; filterSubject.appendChild(opt);
+  const opt2=opt.cloneNode(true); inpSubject.appendChild(opt2);
+})}
+
+function renderLists(){lessonsList.innerHTML=''; homeworkList.innerHTML='';
+  const q=searchInput.value.toLowerCase();
+  const filter=filterSubject.value;
+  const showLesson = DB.lessons.filter(l=>{
+    if(filter!=='all' && l.subjectId!==filter) return false;
+    return (l.title||'').toLowerCase().includes(q) || (l.content||'').toLowerCase().includes(q);
+  }).sort((a,b)=>b.createdAt - a.createdAt);
+  showLesson.forEach(l=>{
+    const s = DB.subjects.find(x=>x.id===l.subjectId) || {name:'—', color:'#999'};
+    const el=document.createElement('div'); el.className='item';
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><strong>${l.title}</strong><div class="meta">${s.name} · ${new Date(l.createdAt).toLocaleString()}</div></div><div class="controls"><button class="view ghost">Voir</button><button class="edit ghost">Modifier</button><button class="del ghost">Suppr</button></div></div>`;
+    el.querySelector('.view').addEventListener('click',()=>viewLesson(l.id));
+    el.querySelector('.edit').addEventListener('click',()=>startEdit('lesson',l.id));
+    el.querySelector('.del').addEventListener('click',()=>{if(confirm('Supprimer cette leçon ?')){DB.lessons=DB.lessons.filter(x=>x.id!==l.id); saveDB(); renderLists();}});
+    lessonsList.appendChild(el);
+  });
+
+  const showHomework = DB.homework.filter(h=>{
+    if(filter!=='all' && h.subjectId!==filter) return false;
+    return (h.title||'').toLowerCase().includes(q) || (h.description||'').toLowerCase().includes(q);
+  }).sort((a,b)=>new Date(a.due || 0) - new Date(b.due || 0));
+  showHomework.forEach(h=>{
+    const s = DB.subjects.find(x=>x.id===h.subjectId) || {name:'—', color:'#999'};
+    const el=document.createElement('div'); el.className='item';
+    el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><div><strong>${h.title}</strong><div class="meta">${s.name} · rendu: ${h.due? new Date(h.due).toLocaleDateString() : '—'}</div></div><div class="controls"><button class="view ghost">Voir</button><button class="edit ghost">Modifier</button><button class="del ghost">Suppr</button></div></div>`;
+    el.querySelector('.view').addEventListener('click',()=>viewHomework(h.id));
+    el.querySelector('.edit').addEventListener('click',()=>startEdit('homework',h.id));
+    el.querySelector('.del').addEventListener('click',()=>{if(confirm('Supprimer ce devoir ?')){DB.homework=DB.homework.filter(x=>x.id!==h.id); saveDB(); renderLists();}});
+    homeworkList.appendChild(el);
+  });
+}
+
+// --- Editor actions
+function resetEditor(){editing=null; inpTitle.value=''; inpContent.value=''; inpFile.value=''; currentFile=null; filePreview.innerHTML=''; inpDue.value=''; inpType.value='lesson'; lblDue.style.display='none';}
+
+inpType.addEventListener('change',()=>{ lblDue.style.display = inpType.value==='homework' ? 'block' : 'none'; });
+
+inpFile.addEventListener('change',async()=>{
+  const f = inpFile.files[0]; if(!f) return; const dataUrl = await fileToDataUrl(f); currentFile = {name:f.name, dataUrl}; renderFilePreview(); });
+
+function fileToDataUrl(file){return new Promise((res,rej)=>{const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(file);});}
+
+function renderFilePreview(){filePreview.innerHTML=''; if(!currentFile) return; const a=document.createElement('div'); a.innerHTML=`<strong>${currentFile.name}</strong> <div style="font-size:12px;word-break:break-all">${currentFile.dataUrl.slice(0,120)}...</div><div style="margin-top:8px"><button id="btnRemoveFile" class="ghost">Suppr fichier</button></div>`; filePreview.appendChild(a); document.getElementById('btnRemoveFile').addEventListener('click',()=>{currentFile=null; inpFile.value=''; renderFilePreview();}); }
+
+// Save create or update
+document.getElementById('btnSave').addEventListener('click',()=>{
+  const title=inpTitle.value.trim(); if(!title){alert('Titre requis'); return}
+  const subjectId=inpSubject.value || (DB.subjects[0] && DB.subjects[0].id) || null;
+  const type=inpType.value;
+  if(type==='lesson'){
+    if(editing && editing.type==='lesson'){
+      const l=DB.lessons.find(x=>x.id===editing.id); l.title=title; l.content=inpContent.value; l.subjectId=subjectId; if(currentFile) l.file=currentFile; l.updatedAt=Date.now();
+    } else {
+      DB.lessons.unshift({id:uid('L'),title,content:inpContent.value,subjectId,createdAt:Date.now(),file:currentFile});
+    }
+  } else {
+    if(editing && editing.type==='homework'){
+      const h=DB.homework.find(x=>x.id===editing.id); h.title=title; h.description=inpContent.value; h.subjectId=subjectId; h.due=inpDue.value; if(currentFile) h.file=currentFile; h.updatedAt=Date.now();
+    } else {
+      DB.homework.unshift({id:uid('H'),title,description:inpContent.value,subjectId,due:inpDue.value,createdAt:Date.now(),file:currentFile});
+    }
+  }
+  saveDB(); resetEditor(); renderLists();
+});
+
+// View functions
+function viewLesson(id){const l=DB.lessons.find(x=>x.id===id); if(!l) return; const s=DB.subjects.find(x=>x.id===l.subjectId) || {}; const win=window.open('','_blank'); win.document.title=l.title; win.document.body.innerHTML=`<h2>${l.title}</h2><div style="color:${s.color}">${s.name}</div><div>${l.content.replace(/\n/g,'<br>')}</div>` + (l.file?`<hr><div><strong>Pièce jointe:</strong><div><a href="${l.file.dataUrl}" download="${l.file.name}">${l.file.name}</a></div></div>`:''); }
+function viewHomework(id){const h=DB.homework.find(x=>x.id===id); if(!h) return; const s=DB.subjects.find(x=>x.id===h.subjectId) || {}; const win=window.open('','_blank'); win.document.title=h.title; win.document.body.innerHTML=`<h2>${h.title}</h2><div style="color:${s.color}">${s.name}</div><div>Rendu: ${h.due || '—'}</div><div>${h.description.replace(/\n/g,'<br>')}</div>` + (h.file?`<hr><div><strong>Pièce jointe:</strong><div><a href="${h.file.dataUrl}" download="${h.file.name}">${h.file.name}</a></div></div>`:''); }
+
+// Edit start
+function startEdit(type,id){editing={type,id}; if(type==='lesson'){const l=DB.lessons.find(x=>x.id===id); inpTitle.value=l.title; inpContent.value=l.content||''; inpSubject.value=l.subjectId || ''; currentFile=l.file||null; renderFilePreview(); inpType.value='lesson'; lblDue.style.display='none'; } else {const h=DB.homework.find(x=>x.id===id); inpTitle.value=h.title; inpContent.value=h.description||''; inpSubject.value=h.subjectId || ''; currentFile=h.file||null; renderFilePreview(); inpType.value='homework'; lblDue.style.display='block'; inpDue.value=h.due||'';} }
+
+document.getElementById('btnClear').addEventListener('click',()=>{ if(confirm('Annuler l\'édition ?')) resetEditor(); });
+
+// Subjects management
+document.getElementById('btnAddSubject').addEventListener('click',()=>{ const name=prompt('Nom de la matière'); if(!name) return; const color=prompt('Couleur hex (ex: #34d399)', '#60a5fa') || '#60a5fa'; DB.subjects.push({id:uid('s'),name, color}); saveDB(); renderSubjects(); renderLists(); });
+
+function editSubject(id){const s=DB.subjects.find(x=>x.id===id); const name=prompt('Nom', s.name); if(name!==null) s.name=name; const color=prompt('Couleur hex', s.color); if(color) s.color=color; saveDB(); renderSubjects(); renderLists();}
+function deleteSubject(id){if(!confirm('Supprimer la matière ? Les contenus liés garderont une matière vide.')) return; DB.subjects=DB.subjects.filter(x=>x.id!==id); saveDB(); renderSubjects(); renderLists(); }
+
+// New buttons
+document.getElementById('btnNewLesson').addEventListener('click',()=>{resetEditor(); inpType.value='lesson'; lblDue.style.display='none'; window.scrollTo({top:0,behavior:'smooth'});});
+document.getElementById('btnNewHomework').addEventListener('click',()=>{resetEditor(); inpType.value='homework'; lblDue.style.display='block'; window.scrollTo({top:0,behavior:'smooth'});});
+
+// Export / Import / Reset
+document.getElementById('btnExport').addEventListener('click',()=>{ const blob=new Blob([JSON.stringify(DB)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='edu_backup_'+new Date().toISOString().slice(0,10)+'.json'; a.click(); URL.revokeObjectURL(url); });
+
+document.getElementById('btnImport').addEventListener('click',()=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept='application/json'; inp.onchange=async()=>{ const f=inp.files[0]; if(!f) return; const text=await f.text(); try{ const parsed=JSON.parse(text); if(confirm('Importer et remplacer la base locale ?')){ DB=parsed; saveDB(); renderSubjects(); renderLists(); alert('Import OK'); } }catch(e){alert('Fichier invalide');}}; inp.click(); });
+
+document.getElementById('btnReset').addEventListener('click',()=>{ if(confirm('Supprimer toutes les données locales ?')){ localStorage.removeItem(KEY); DB={subjects:[],lessons:[],homework:[]}; seedDemo(); saveDB(); renderSubjects(); renderLists(); alert('Réinitialisé'); }});
+
+// Search & filter
+searchInput.addEventListener('input',()=>renderLists()); filterSubject.addEventListener('change',()=>renderLists());
+
+// initial load
+loadDB(); renderSubjects(); renderLists();
+
+</script>
+</body>
+</html>
